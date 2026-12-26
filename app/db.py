@@ -1,19 +1,20 @@
+
 """
 Database access layer.
 
-Runs on SQLite by default so the app works with zero setup. The schema
-mirrors schema_mysql.sql. To switch to real MySQL for deployment:
-  1. pip install pymysql
-  2. set SBL_DB_URI, e.g. mysql+pymysql://user:pass@localhost/sbl_system
-  3. swap get_db()'s sqlite3 connection for a pymysql connection
-     (query placeholders are already %s-compatible via _q()).
+Runs on SQLite by default so the app works with zero setup.
+Supports MySQL for deployment using SBL_DB_URI.
 """
+
 import sqlite3
 import os
 from urllib.parse import urlparse, unquote
 from flask import g
 
-DB_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sbl_system.db")
+DB_PATH = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "sbl_system.db"
+)
 
 SCHEMA_SQLITE = """
 CREATE TABLE IF NOT EXISTS users (
@@ -160,7 +161,8 @@ CREATE TABLE IF NOT EXISTS notifications (
 
 
 class MySQLConnection:
-    """Adapter that lets the existing Flask code keep using ? placeholders."""
+    """Adapter that lets existing Flask code use ? placeholders."""
+
     def __init__(self, connection):
         self.connection = connection
 
@@ -180,11 +182,22 @@ def _connect_mysql(uri):
     try:
         import pymysql
     except ImportError as exc:
-        raise RuntimeError("MySQL mode requires PyMySQL. Run: python -m pip install PyMySQL") from exc
-    parsed = urlparse(uri.replace("mysql+pymysql://", "mysql://", 1))
+        raise RuntimeError(
+            "MySQL mode requires PyMySQL. "
+            "Run: python -m pip install PyMySQL"
+        ) from exc
+
+    parsed = urlparse(
+        uri.replace("mysql+pymysql://", "mysql://", 1)
+    )
+
     database = parsed.path.lstrip("/")
+
     if not database:
-        raise RuntimeError("SBL_DB_URI must include the database name, e.g. .../sbl_system")
+        raise RuntimeError(
+            "SBL_DB_URI must include the database name."
+        )
+
     conn = pymysql.connect(
         host=parsed.hostname or "localhost",
         port=parsed.port or 3306,
@@ -194,45 +207,71 @@ def _connect_mysql(uri):
         charset="utf8mb4",
         cursorclass=pymysql.cursors.DictCursor,
         autocommit=False,
+        ssl_disabled=False
     )
+
     return MySQLConnection(conn)
 
 
 def get_db():
     if "db" not in g:
         uri = os.environ.get("SBL_DB_URI", "").strip()
+
         if uri.startswith(("mysql://", "mysql+pymysql://")):
             g.db = _connect_mysql(uri)
         else:
-            g.db = sqlite3.connect(DB_PATH, detect_types=sqlite3.PARSE_DECLTYPES)
+            g.db = sqlite3.connect(
+                DB_PATH,
+                detect_types=sqlite3.PARSE_DECLTYPES
+            )
             g.db.row_factory = sqlite3.Row
             g.db.execute("PRAGMA foreign_keys = ON")
+
     return g.db
+
 
 def close_db(e=None):
     db = g.pop("db", None)
+
     if db is not None:
         db.close()
 
 
 def init_db():
-    if os.environ.get("SBL_DB_URI", "").strip().startswith(("mysql://", "mysql+pymysql://")):
-        # In MySQL mode, schema_mysql.sql must be installed before app startup.
+    uri = os.environ.get("SBL_DB_URI", "").strip()
+
+    if uri.startswith(("mysql://", "mysql+pymysql://")):
+        # MySQL schema must already be installed.
         return
+
     db = sqlite3.connect(DB_PATH)
     db.executescript(SCHEMA_SQLITE)
     db.commit()
-    # Upgrade older databases created before newer columns existed.
-    cols = [r[1] for r in db.execute("PRAGMA table_info(bugs)").fetchall()]
+
+    # Upgrade older SQLite databases.
+    cols = [
+        r[1]
+        for r in db.execute("PRAGMA table_info(bugs)").fetchall()
+    ]
+
     if "assigned_tester" not in cols:
-        db.execute("ALTER TABLE bugs ADD COLUMN assigned_tester INTEGER REFERENCES users(id)")
+        db.execute(
+            "ALTER TABLE bugs ADD COLUMN assigned_tester "
+            "INTEGER REFERENCES users(id)"
+        )
+
     if "reopen_count" not in cols:
-        db.execute("ALTER TABLE bugs ADD COLUMN reopen_count INTEGER DEFAULT 0")
+        db.execute(
+            "ALTER TABLE bugs ADD COLUMN reopen_count "
+            "INTEGER DEFAULT 0"
+        )
+
     db.commit()
     db.close()
 
 
 def init_app(app):
     app.teardown_appcontext(close_db)
+
     with app.app_context():
         init_db()
