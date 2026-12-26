@@ -1,0 +1,9 @@
+Flask>=3.0
+Werkzeug>=3.0
+
+PyMySQL>=1.1
+
+# QR codes on the deployment page
+qrcode>=7.4
+Pillow>=10.0
+gunicorn>=23.0
