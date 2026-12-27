@@ -8,6 +8,7 @@ Supports MySQL for deployment using SBL_DB_URI.
 
 import sqlite3
 import os
+import ssl
 from urllib.parse import urlparse, unquote
 from flask import g
 
@@ -198,6 +199,9 @@ def _connect_mysql(uri):
             "SBL_DB_URI must include the database name."
         )
 
+    # Create TLS context for Enzonic MySQL.
+    ssl_context = ssl.create_default_context()
+
     conn = pymysql.connect(
         host=parsed.hostname or "localhost",
         port=parsed.port or 3306,
@@ -207,7 +211,10 @@ def _connect_mysql(uri):
         charset="utf8mb4",
         cursorclass=pymysql.cursors.DictCursor,
         autocommit=False,
-        ssl_disabled=False
+        ssl=ssl_context,
+        connect_timeout=30,
+        read_timeout=30,
+        write_timeout=30
     )
 
     return MySQLConnection(conn)
@@ -251,7 +258,9 @@ def init_db():
     # Upgrade older SQLite databases.
     cols = [
         r[1]
-        for r in db.execute("PRAGMA table_info(bugs)").fetchall()
+        for r in db.execute(
+            "PRAGMA table_info(bugs)"
+        ).fetchall()
     ]
 
     if "assigned_tester" not in cols:
